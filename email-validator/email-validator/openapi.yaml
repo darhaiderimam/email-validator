@@ -1,0 +1,123 @@
+openapi: 3.0.3
+info:
+  title: Email Validator API
+  version: 1.0.0
+  description: |
+    Validate email addresses: syntax, mail server (MX), disposable providers,
+    role-based addresses and typo suggestions. Requests are rate limited per IP.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/validate:
+    get:
+      summary: Validate one email address
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema: { type: string, maxLength: 320 }
+          example: jane@gmial.com
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Result" }
+        "422": { $ref: "#/components/responses/BadInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    post:
+      summary: Validate one email address (JSON body)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, example: jane@example.com }
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Result" }
+        "422": { $ref: "#/components/responses/BadInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/validate/bulk:
+    post:
+      summary: Validate up to 25 addresses in one request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emails]
+              properties:
+                emails:
+                  type: array
+                  minItems: 1
+                  maxItems: 25
+                  items: { type: string }
+      responses:
+        "200":
+          description: One result per address, in the same order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/Result" }
+        "422": { $ref: "#/components/responses/BadInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/health:
+    get:
+      summary: Service status and cache backend in use
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  cache: { type: string, enum: [redis, memory] }
+components:
+  responses:
+    BadInput:
+      description: Missing or invalid input
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many requests. See the Retry-After header.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    Result:
+      type: object
+      properties:
+        email: { type: string }
+        valid: { type: boolean, description: "True only when status is valid" }
+        status: { type: string, enum: [valid, risky, invalid] }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        reason: { type: string, nullable: true }
+        suggestion: { type: string, nullable: true, description: "Corrected address when a typo is likely" }
+        checks:
+          type: object
+          properties:
+            syntax: { type: boolean }
+            mx: { type: boolean, nullable: true }
+            disposable: { type: boolean }
+            role_account: { type: boolean }
+            free_provider: { type: boolean }

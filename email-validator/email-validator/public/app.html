@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email Validator</title>
+<style>
+  :root { --bg:#0b1020; --card:#131a33; --line:#27304f; --ink:#e8ecf8; --muted:#8e99bd; --accent:#6366f1; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink); font-family:"Segoe UI",system-ui,Helvetica,Arial,sans-serif; display:flex; justify-content:center; padding:48px 16px; }
+  main { width:100%; max-width:560px; }
+  h1 { margin:0 0 6px; font-size:1.8rem; }
+  p.lead { margin:0 0 28px; color:var(--muted); }
+  form { display:flex; gap:8px; }
+  input { flex:1; padding:14px 16px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; }
+  button { padding:0 22px; border:0; border-radius:12px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline:3px solid #a5b4fc; outline-offset:2px; }
+  #result { margin-top:24px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px; }
+  #result[hidden] { display:none; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .email { font-weight:600; overflow-wrap:anywhere; }
+  .badge { padding:4px 12px; border-radius:999px; font-size:.85rem; font-weight:700; color:#0b1020; }
+  .valid { background:var(--ok); } .risky { background:var(--warn); } .invalid { background:var(--bad); }
+  .score { margin:14px 0; height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .score div { height:100%; background:var(--accent); transition:width .4s; }
+  .reason, .hint { color:var(--muted); margin:8px 0; }
+  ul { list-style:none; padding:0; margin:14px 0 0; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  li { padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:.92rem; }
+  .yes { color:var(--ok); } .no { color:var(--bad); } .na { color:var(--muted); }
+  footer { margin-top:28px; font-size:.9rem; color:var(--muted); }
+  footer a { color:#a5b4fc; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Email Validator</h1>
+  <p class="lead">Check syntax, mail server, disposable providers and typos in one request.</p>
+
+  <form id="form">
+    <input id="email" type="text" placeholder="name@example.com" autocomplete="off" aria-label="Email address" required>
+    <button id="go" type="submit">Validate</button>
+  </form>
+
+  <section id="result" hidden aria-live="polite">
+    <div class="top"><span class="email" id="rEmail"></span><span class="badge" id="rStatus"></span></div>
+    <div class="score"><div id="rScore"></div></div>
+    <p class="reason" id="rReason"></p>
+    <p class="hint" id="rHint" hidden></p>
+    <ul id="rChecks"></ul>
+  </section>
+
+  <footer>Using the API? See the <a href="/openapi.yaml">OpenAPI spec</a> or call <code>/api/validate?email=…</code></footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const labels = { syntax: "Valid syntax", mx: "Mail server found", disposable: "Disposable provider", role_account: "Role-based address", free_provider: "Free provider" };
+// For these checks, "true" is a warning rather than a pass
+const inverted = new Set(["disposable", "role_account"]);
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = $("go"); btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const res = await fetch("/api/validate?email=" + encodeURIComponent($("email").value.trim()));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Request failed");
+    show(data);
+  } catch (err) {
+    show({ email: $("email").value, status: "invalid", score: 0, reason: err.message, checks: {} });
+  } finally { btn.disabled = false; btn.textContent = "Validate"; }
+});
+
+function show(d) {
+  $("result").hidden = false;
+  $("rEmail").textContent = d.email || "(empty)";
+  const s = $("rStatus"); s.textContent = d.status; s.className = "badge " + d.status;
+  $("rScore").style.width = d.score + "%";
+  $("rReason").textContent = d.reason || "No issues found.";
+  const hint = $("rHint");
+  hint.hidden = !d.suggestion;
+  hint.textContent = d.suggestion ? "Did you mean " + d.suggestion + "?" : "";
+  const list = $("rChecks"); list.innerHTML = "";
+  Object.entries(d.checks || {}).forEach(([k, v]) => {
+    const li = document.createElement("li");
+    const good = inverted.has(k) ? v === false : v === true;
+    li.className = v === null ? "na" : (k === "free_provider" ? "na" : (good ? "yes" : "no"));
+    li.textContent = (v === null ? "– " : (k === "free_provider" ? (v ? "ℹ " : "ℹ ") : (good ? "✓ " : "✗ "))) + labels[k] + (k === "free_provider" ? (v ? ": yes" : ": no") : "");
+    list.appendChild(li);
+  });
+}
+</script>
+</body>
+</html>
